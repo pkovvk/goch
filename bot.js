@@ -13,7 +13,7 @@ const DB = 'data.json';
 const def = {
   settings: {
     systemPrompt: 'Ты — Гоша, дерзкий, но добрый слуга этого сервера. Говоришь коротко, живо, с юмором и на «ты». Выполняешь просьбы участников и подкалываешь их по-дружески.',
-    model: 'gpt-4o-mini', temperature: 0.9, maxTokens: 500, cooldown: 5, history: 6, trusted: '',
+    model: 'gpt-4o-mini', temperature: 0.9, maxTokens: 500, cooldown: 5, history: 6, trusted: '', free: false,
   },
   builtin: {}, custom: [],
 };
@@ -33,7 +33,7 @@ const mem = async (c, s) => {
 };
 const role = (c, n) => c.guild.roles.cache.find(r => r.name.toLowerCase() === String(n).toLowerCase());
 const chan = (c, n) => !n ? c.channel : c.guild.channels.cache.find(x => x.name.toLowerCase() === String(n).toLowerCase().replace(/^#/, '') || x.id === String(n).replace(/\D/g, ''));
-const U = f => async (a, c) => { const m = await mem(c, a.user); return m ? f(m, a, c) : 'участник не найден'; };
+const U = f => async (a, c, s) => { const m = await mem(c, a.user); return m ? f(m, a, c, s) : 'участник не найден'; };
 const user = 'упоминание, id или ник';
 const NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
 
@@ -58,7 +58,7 @@ const B = {
   nickname: { d: 'Сменить ник участнику', p: { user, nick: 'новый ник, пусто = сбросить (опц)' }, perm: P.ManageNicknames,
     run: U(async (m, a) => { await m.setNickname(a.nick || null); return 'ник изменён'; }) },
   add_role: { d: 'Выдать роль участнику', p: { user, role: 'название роли' }, perm: P.ManageRoles,
-    run: U(async (m, a, c) => { const r = role(c, a.role); if (!r) return 'такой роли нет'; await m.roles.add(r); return 'роль выдана'; }) },
+    run: U(async (m, a, c, s) => { const r = role(c, a.role) || (s ? await c.guild.roles.create({ name: String(a.role).slice(0, 100), reason: 'Гоша' }) : null); if (!r) return 'такой роли нет'; await m.roles.add(r); return 'роль выдана'; }) },
   remove_role: { d: 'Забрать роль у участника', p: { user, role: 'название роли' }, perm: P.ManageRoles,
     run: U(async (m, a, c) => { const r = role(c, a.role); if (!r) return 'такой роли нет'; await m.roles.remove(r); return 'роль снята'; }) },
   voice_move: { d: 'Переместить участника в другой голосовой канал', p: { user, channel: 'название голосового канала' }, perm: P.MoveMembers,
@@ -111,12 +111,16 @@ const tools = () => [
     .map(x => ({ type: 'function', function: { name: x.name, description: x.description, parameters: schema(parseP(x.params)) } })),
 ];
 const trusted = m => db.settings.trusted.split(/[\s,]+/).includes(m.id);
+// «лёгкие» действия, которые Гоша может делать сам, если включён режим свободы
+const SOFT = new Set(['timeout', 'nickname', 'add_role', 'remove_role', 'voice_move', 'voice_disconnect', 'voice_mute']);
 async function exec(n, a, c) {
   console.log(`[action] ${c.member.user.tag}: ${n}`, a);
   const b = B[n];
   if (b && db.builtin[n]?.enabled !== false) {
-    if (b.perm && !trusted(c.member) && !c.member.permissions.has(b.perm)) return 'отказ: у пользователя нет прав на это действие';
-    return b.run(a, c);
+    const soft = db.settings.free && SOFT.has(n);
+    if (b.perm && !soft && !trusted(c.member) && !c.member.permissions.has(b.perm)) return 'отказ: у пользователя нет прав на это действие';
+    if (soft && n === 'timeout') a.minutes = num(a.minutes, 5, 1, 10); // сам — не больше 10 минут
+    return b.run(a, c, soft);
   }
   const x = db.custom.find(x => x.name === n && x.enabled !== false);
   if (!x) return 'неизвестное действие';
@@ -248,7 +252,7 @@ app.put('/api/config', auth, (req, res) => {
     systemPrompt: String(s.systemPrompt || '').slice(0, 8000),
     model: String(s.model || def.settings.model).slice(0, 100),
     temperature: f(s.temperature, 0.9, 0, 2), maxTokens: f(s.maxTokens, 500, 50, 4000),
-    cooldown: f(s.cooldown, 5, 0, 600), history: f(s.history, 6, 0, 20), trusted: String(s.trusted || '').slice(0, 2000),
+    cooldown: f(s.cooldown, 5, 0, 600), history: f(s.history, 6, 0, 20), trusted: String(s.trusted || '').slice(0, 2000), free: !!s.free,
   };
   db.builtin = Object.fromEntries(Object.keys(B).map(k => [k, { enabled: b.builtin?.[k]?.enabled !== false, description: String(b.builtin?.[k]?.description || '').slice(0, 500) }]));
   db.custom = (Array.isArray(b.custom) ? b.custom : []).filter(x => /^[a-z0-9_]{1,40}$/.test(x.name) && !B[x.name]).slice(0, 50).map(x => ({

@@ -113,7 +113,8 @@ function render() {
       ${field('hs', 'Память, реплик', s.history, 'number')}
     </div>
     <label for="tr">Доверенные ID пользователей (через запятую). Им доступны все действия без проверки прав Discord</label>
-    <textarea id="tr" rows="2">${esc(s.trusted)}</textarea>`;
+    <textarea id="tr" rows="2">${esc(s.trusted)}</textarea>
+    <label class="ck" style="margin-top:16px"><input type="checkbox" id="fr" ${s.free ? 'checked' : ''}>Гоша сам распоряжается правами: таймаут (до 10 мин), ники, роли (создаёт новые), голосовые действия — без проверки прав того, кто его позвал. Кик, бан и очистка по-прежнему только с правами</label>`;
   $('#tb').innerHTML = `<p class="hint">Модерационные действия выполняются, только если у вызвавшего есть нужное право на сервере (или он в доверенных). Описание можно переписать, чтобы Гоша лучше понимал, когда это применять.</p>` +
     S.builtin.map(b => `<div class="c"><label class="ck"><input type="checkbox" data-be="${b.name}" ${b.enabled ? 'checked' : ''}><b>${b.name}</b><span class="m">${b.perm || 'права не нужны'}</span></label>
       <input data-bd="${b.name}" placeholder="${esc(b.desc)}" value="${esc(b.description)}"></div>`).join('');
@@ -123,7 +124,7 @@ function render() {
 
 function collect() {
   const v = id => $('#' + id).value;
-  S.settings = { systemPrompt: v('sp'), model: v('md'), temperature: v('tm'), maxTokens: v('mt'), cooldown: v('cd'), history: v('hs'), trusted: v('tr') };
+  S.settings = { systemPrompt: v('sp'), model: v('md'), temperature: v('tm'), maxTokens: v('mt'), cooldown: v('cd'), history: v('hs'), trusted: v('tr'), free: $('#fr').checked };
   S.builtin.forEach(b => {
     b.enabled = document.querySelector(`[data-be="${b.name}"]`).checked;
     b.description = document.querySelector(`[data-bd="${b.name}"]`).value;
