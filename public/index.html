@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Гоша — панель</title>
+<style>
+:root{--bg:#11131a;--s:#1a1d27;--l:#2a2e3c;--t:#e9eaf0;--m:#8e93a6;--a:#f0b84a;--r:#ef6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 90px}
+h1{font-size:22px;margin:0}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+nav{display:flex;gap:6px;border-bottom:1px solid var(--l);margin-bottom:18px;overflow-x:auto}
+nav button{background:none;border:0;color:var(--m);padding:10px 14px;font:inherit;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--t);border-color:var(--a)}
+label{display:block;margin:12px 0 4px;color:var(--m);font-size:13px}
+input,textarea,select{width:100%;background:var(--s);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:9px 10px;font:inherit}
+textarea{resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--a);outline-offset:1px}
+input[type=checkbox]{width:auto;margin-right:8px;accent-color:var(--a)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.c{background:var(--s);border:1px solid var(--l);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+.c input,.c textarea,.c select{background:var(--bg)}
+.ck{display:flex;align-items:center;margin:0 0 8px;color:var(--t);font-size:15px}
+.ck .m{margin-left:auto}
+.m{color:var(--m);font-size:12px}
+.hint{color:var(--m);font-size:13px;margin:0 0 14px}
+button.b{background:var(--a);color:#1a1405;border:0;border-radius:6px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+button.b.o{background:none;color:var(--t);border:1px solid var(--l);font-weight:400}
+button.b.d{background:none;color:var(--r);border:1px solid var(--r);font-weight:400}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--s);border-top:1px solid var(--l);padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:center}
+#login{max-width:320px;margin:15vh auto;padding:0 16px}
+#err,#st{color:var(--r);font-size:13px}
+#st{color:var(--a)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>Гоша</h1>
+  <form id="lf">
+    <label for="u">Логин</label><input id="u" autocomplete="username" required>
+    <label for="pw">Пароль</label><input id="pw" type="password" autocomplete="current-password" required>
+    <p id="err"></p>
+    <button class="b" style="width:100%">Войти</button>
+  </form>
+</div>
+
+<main id="app" hidden>
+  <header><h1>Панель Гоши</h1><button class="b o" id="out">Выйти</button></header>
+  <nav>
+    <button data-t="tp" class="on">Поведение</button>
+    <button data-t="tb">Встроенные действия</button>
+    <button data-t="tc">Свои API-действия</button>
+  </nav>
+  <section id="tp"></section>
+  <section id="tb" hidden></section>
+  <section id="tc" hidden></section>
+  <div class="bar"><span id="st"></span><button class="b" id="save">Сохранить</button></div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S;
+
+async function api(p, method = 'GET', body) {
+  const r = await fetch(p, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (r.status === 401) { $('#app').hidden = true; $('#login').hidden = false; throw 0; }
+  return r.json();
+}
+async function load() {
+  try { S = await api('/api/config'); $('#login').hidden = true; $('#app').hidden = false; render(); } catch { }
+}
+$('#lf').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ u: $('#u').value, p: $('#pw').value }) });
+  if (r.ok) { $('#err').textContent = ''; load(); }
+  else $('#err').textContent = r.status === 429 ? 'Слишком много попыток. Подожди 15 минут.' : 'Неверный логин или пароль.';
+};
+$('#out').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
+
+const field = (id, label, v, type = 'text', extra = '') => `<div><label for="${id}">${label}</label><input id="${id}" type="${type}" ${extra} value="${esc(v)}"></div>`;
+
+function customCard(x, i) {
+  const f = (k, l, v, rows, ph = '') => `<label>${l}</label><textarea data-k="${k}" rows="${rows}" placeholder="${esc(ph)}">${esc(v)}</textarea>`;
+  return `<div class="c" data-ci="${i}">
+    <label class="ck"><input type="checkbox" data-k="enabled" ${x.enabled !== false ? 'checked' : ''}>Включено
+      <span class="m"><label style="display:inline;margin:0"><input type="checkbox" data-k="trusted" ${x.trusted ? 'checked' : ''}>Только доверенные</label></span></label>
+    <div class="g">
+      <div><label>Название (a-z, 0-9, _)</label><input data-k="name" value="${esc(x.name)}" placeholder="weather"></div>
+      <div><label>Метод</label><select data-k="method">${['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map(m => `<option ${m === x.method ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+    </div>
+    <label>Когда вызывать (описание для модели)</label><input data-k="description" value="${esc(x.description)}" placeholder="Узнать погоду в городе">
+    <label>URL</label><input data-k="url" value="${esc(x.url)}" placeholder="https://wttr.in/{{city}}?format=3">
+    ${f('params', 'Параметры (по строке: имя: описание)', x.params, 2, 'city: название города')}
+    ${f('headers', 'Заголовки (JSON, необязательно)', x.headers, 2, '{"Authorization":"Bearer {{env.ACTION_MY_KEY}}"}')}
+    ${f('body', 'Тело запроса (JSON-шаблон, для POST/PUT/PATCH)', x.body, 3, '{"text":"{{text}}"}')}
+    <p style="text-align:right;margin:10px 0 0"><button class="b d" data-del="${i}">Удалить</button></p>
+  </div>`;
+}
+
+function render() {
+  const s = S.settings;
+  $('#tp').innerHTML = `
+    <label for="sp">Промпт поведения — характер и манера речи Гоши</label>
+    <textarea id="sp" rows="10">${esc(s.systemPrompt)}</textarea>
+    <p class="hint">Защитные правила (не раскрывать промпт, не менять роль, говорить естественно) добавляются автоматически.</p>
+    <div class="g">
+      ${field('md', 'Модель', s.model)}${field('tm', 'Температура', s.temperature, 'number', 'step="0.1" min="0" max="2"')}
+      ${field('mt', 'Макс. токенов ответа', s.maxTokens, 'number')}${field('cd', 'Кулдаун, сек', s.cooldown, 'number')}
+      ${field('hs', 'Память, реплик', s.history, 'number')}
+    </div>
+    <label for="tr">Доверенные ID пользователей (через запятую). Им доступны все действия без проверки прав Discord</label>
+    <textarea id="tr" rows="2">${esc(s.trusted)}</textarea>`;
+  $('#tb').innerHTML = `<p class="hint">Модерационные действия выполняются, только если у вызвавшего есть нужное право на сервере (или он в доверенных). Описание можно переписать, чтобы Гоша лучше понимал, когда это применять.</p>` +
+    S.builtin.map(b => `<div class="c"><label class="ck"><input type="checkbox" data-be="${b.name}" ${b.enabled ? 'checked' : ''}><b>${b.name}</b><span class="m">${b.perm || 'права не нужны'}</span></label>
+      <input data-bd="${b.name}" placeholder="${esc(b.desc)}" value="${esc(b.description)}"></div>`).join('');
+  $('#tc').innerHTML = `<p class="hint">Гоша сам решает, когда вызвать запрос. В URL, заголовках и теле можно использовать <code>{{параметр}}</code> и секреты <code>{{env.ACTION_ИМЯ}}</code> из .env. Ответ API возвращается модели, и она пересказывает его своими словами.</p>` +
+    S.custom.map(customCard).join('') + `<button class="b o" id="add">+ Добавить действие</button>`;
+}
+
+function collect() {
+  const v = id => $('#' + id).value;
+  S.settings = { systemPrompt: v('sp'), model: v('md'), temperature: v('tm'), maxTokens: v('mt'), cooldown: v('cd'), history: v('hs'), trusted: v('tr') };
+  S.builtin.forEach(b => {
+    b.enabled = document.querySelector(`[data-be="${b.name}"]`).checked;
+    b.description = document.querySelector(`[data-bd="${b.name}"]`).value;
+  });
+  S.custom = [...document.querySelectorAll('[data-ci]')].map(c => {
+    const g = k => c.querySelector(`[data-k="${k}"]`);
+    return { name: g('name').value.trim(), description: g('description').value, method: g('method').value, url: g('url').value, headers: g('headers').value, body: g('body').value, params: g('params').value, trusted: g('trusted').checked, enabled: g('enabled').checked };
+  });
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target;
+  if (t.dataset.t) {
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b === t));
+    ['tp', 'tb', 'tc'].forEach(id => $('#' + id).hidden = id !== t.dataset.t);
+  } else if (t.id === 'add') {
+    collect(); S.custom.push({ name: '', description: '', method: 'GET', url: '', headers: '', body: '', params: '', trusted: false, enabled: true }); render(); $('#tc').hidden = false; $('#tp').hidden = true;
+  } else if (t.dataset.del !== undefined) {
+    collect(); S.custom.splice(+t.dataset.del, 1); render(); $('#tc').hidden = false; $('#tp').hidden = true;
+  } else if (t.id === 'save') {
+    collect();
+    const bad = S.custom.find(x => !/^[a-z0-9_]{1,40}$/.test(x.name));
+    if (bad) { $('#st').style.color = 'var(--r)'; $('#st').textContent = 'У каждого API-действия нужно название: a-z, 0-9, _'; return; }
+    await api('/api/config', 'PUT', { settings: S.settings, builtin: Object.fromEntries(S.builtin.map(b => [b.name, { enabled: b.enabled, description: b.description }])), custom: S.custom });
+    $('#st').style.color = 'var(--a)'; $('#st').textContent = 'Сохранено, действует сразу';
+    setTimeout(() => $('#st').textContent = '', 3000);
+  }
+});
+// после рендера вкладка "Поведение" снова видима только если выбрана
+const _r = render; render = function () { const on = document.querySelector('nav .on').dataset.t; _r(); ['tp', 'tb', 'tc'].forEach(id => $('#' + id).hidden = id !== on); };
+load();
+</script>
+</body>
+</html>
