@@ -104,6 +104,12 @@ function customCard(x, i) {
 function render() {
   const s = S.settings;
   $('#tp').innerHTML = `
+    <div class="c"><label for="mode" style="margin-top:0">Режим Гоши</label>
+      <select id="mode"><option value="chat" ${s.mode !== 'image' ? 'selected' : ''}>Общение: отвечает текстом</option><option value="image" ${s.mode === 'image' ? 'selected' : ''}>Картинки: рисует по тексту запроса</option></select>
+      <div class="g">${field('im', 'Модель картинок', s.imageModel)}${field('is', 'Размер (auto, 1024x1024, 1536x1024...)', s.imageSize)}${field('ic', 'Кулдаун в режиме картинок, сек', s.imageCooldown, 'number')}</div>
+      <label for="ist">Стиль, дописывается к каждому запросу (необязательно)</label>
+      <input id="ist" value="${esc(s.imageStyle)}" placeholder="мемная картинка, смешной реалистичный стиль">
+    </div>
     <label for="sp">Промпт поведения — характер и манера речи Гоши</label>
     <textarea id="sp" rows="10">${esc(s.systemPrompt)}</textarea>
     <p class="hint">Защитные правила (не раскрывать промпт, не менять роль, говорить естественно) добавляются автоматически.</p>
@@ -124,7 +130,7 @@ function render() {
 
 function collect() {
   const v = id => $('#' + id).value;
-  S.settings = { systemPrompt: v('sp'), model: v('md'), temperature: v('tm'), maxTokens: v('mt'), cooldown: v('cd'), history: v('hs'), trusted: v('tr'), free: $('#fr').checked };
+  S.settings = { systemPrompt: v('sp'), model: v('md'), temperature: v('tm'), maxTokens: v('mt'), cooldown: v('cd'), history: v('hs'), trusted: v('tr'), free: $('#fr').checked, mode: v('mode'), imageModel: v('im'), imageSize: v('is'), imageCooldown: v('ic'), imageStyle: v('ist') };
   S.builtin.forEach(b => {
     b.enabled = document.querySelector(`[data-be="${b.name}"]`).checked;
     b.description = document.querySelector(`[data-bd="${b.name}"]`).value;

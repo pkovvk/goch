@@ -14,6 +14,7 @@ const def = {
   settings: {
     systemPrompt: 'Ты — Гоша, дерзкий, но добрый слуга этого сервера. Говоришь коротко, живо, с юмором и на «ты». Выполняешь просьбы участников и подкалываешь их по-дружески.',
     model: 'gpt-4o-mini', temperature: 0.9, maxTokens: 500, cooldown: 5, history: 6, trusted: '', free: false,
+    mode: 'chat', imageModel: 'openai/gpt-5.4-image-2', imageSize: 'auto', imageStyle: '', imageCooldown: 30,
   },
   builtin: {}, custom: [],
 };
@@ -153,12 +154,36 @@ async function llm(messages, tl) {
 
 const hist = new Map(), last = new Map();
 
+async function handleImage(i, q) {
+  const s = db.settings, base = (E.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  try {
+    const r = await fetch(base + '/images/generations', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + E.LLM_API_KEY },
+      body: JSON.stringify({ model: s.imageModel, prompt: (q + (s.imageStyle ? '. ' + s.imageStyle : '')).slice(0, 4000), n: 1, size: s.imageSize, user: String(i.user.id) }),
+      signal: AbortSignal.timeout(130000),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`IMG ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
+    const d = j.data?.[0];
+    if (!d) throw new Error('IMG нет картинки в ответе (возможно, генерация ушла в async): ' + JSON.stringify(j).slice(0, 200));
+    console.log(`[image] ${i.user.tag}: ${j.usage?.cost_rub ?? '?'} руб`);
+    const buf = d.b64_json ? Buffer.from(d.b64_json, 'base64') : Buffer.from(await (await fetch(d.url, { signal: AbortSignal.timeout(30000) })).arrayBuffer());
+    const quote = ('> ' + q.replace(/\n/g, '\n> ')).slice(0, 1800);
+    if (buf.length > 9e6 && d.url) return i.editReply({ content: `${quote}\n${d.url}`, allowedMentions: { parse: [] } });
+    await i.editReply({ content: quote, files: [{ attachment: buf, name: 'gosha.png' }], allowedMentions: { parse: [] } });
+  } catch (e) {
+    console.error(e);
+    await i.editReply({ content: 'не вышло нарисовать, попробуй написать по-другому', allowedMentions: { parse: [] } });
+  }
+}
+
 async function handle(i) {
   const q = i.options.getString('запрос').slice(0, 1000);
-  const now = Date.now(), wait = db.settings.cooldown * 1000 - (now - (last.get(i.user.id) || 0));
+  const now = Date.now(), cd = db.settings.mode === 'image' ? db.settings.imageCooldown : db.settings.cooldown, wait = cd * 1000 - (now - (last.get(i.user.id) || 0));
   if (wait > 0) return i.reply({ content: `Не так быстро, подожди ${Math.ceil(wait / 1000)} сек.`, ephemeral: true });
   last.set(i.user.id, now);
   await i.deferReply({ allowedMentions: { parse: [] } });
+  if (db.settings.mode === 'image') return handleImage(i, q);
 
   const member = i.member, key = `${i.guildId}:${i.channelId}:${i.user.id}`;
   const persona = db.settings.systemPrompt;
@@ -253,6 +278,8 @@ app.put('/api/config', auth, (req, res) => {
     model: String(s.model || def.settings.model).slice(0, 100),
     temperature: f(s.temperature, 0.9, 0, 2), maxTokens: f(s.maxTokens, 500, 50, 4000),
     cooldown: f(s.cooldown, 5, 0, 600), history: f(s.history, 6, 0, 20), trusted: String(s.trusted || '').slice(0, 2000), free: !!s.free,
+    mode: s.mode === 'image' ? 'image' : 'chat', imageModel: String(s.imageModel || def.settings.imageModel).slice(0, 100),
+    imageSize: String(s.imageSize || 'auto').slice(0, 20), imageStyle: String(s.imageStyle || '').slice(0, 1000), imageCooldown: f(s.imageCooldown, 30, 0, 3600),
   };
   db.builtin = Object.fromEntries(Object.keys(B).map(k => [k, { enabled: b.builtin?.[k]?.enabled !== false, description: String(b.builtin?.[k]?.description || '').slice(0, 500) }]));
   db.custom = (Array.isArray(b.custom) ? b.custom : []).filter(x => /^[a-z0-9_]{1,40}$/.test(x.name) && !B[x.name]).slice(0, 50).map(x => ({
